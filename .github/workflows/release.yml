@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # v6.0.3+ includes fixes for SHA-256 object-format repositories.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Verify tag matches Cargo.toml version

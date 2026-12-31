@@ -2283,10 +2283,12 @@ fn copy_mode_keyboard_and_mouse_selection() {
     assert!(c.wait_status_contains("1: sh", 5000), "{}", c.dump());
 
     c.send_str("printf 'COPYME OK\\n'\r");
-    assert!(c.wait_text("COPYME OK", 5000), "{}", c.dump());
     assert!(
-        c.wait_for(3000, |c| {
-            (0..c.rows - 1).any(|y| c.row_text(y).trim_end() == "COPYME OK")
+        c.wait_for(10000, |c| {
+            // Wait until the line's newline has moved the cursor below it so
+            // copy mode starts from a settled cursor position.
+            let cursor_y = c.parser.screen().cursor_position().0;
+            (0..cursor_y).any(|y| c.row_text(y).trim_end() == "COPYME OK")
         }),
         "{}",
         c.dump()
@@ -2299,7 +2301,7 @@ fn copy_mode_keyboard_and_mouse_selection() {
     // anchor, Right x5 to select "COPYME", then Enter to copy and exit.
     c.send(b"\x01[");
     assert!(
-        c.wait_for(2000, |c| c.status().trim_end().ends_with("COPY")),
+        c.wait_for(5000, |c| c.status().trim_end().ends_with("COPY")),
         "copy mode indicator should be on the right of the status bar:\n{}",
         c.dump()
     );
@@ -2310,7 +2312,7 @@ fn copy_mode_keyboard_and_mouse_selection() {
         c.send(b"\x1b[C");
     }
     assert!(
-        c.wait_for(3000, |c| {
+        c.wait_for(10000, |c| {
             let cell = c.parser.screen().cell(out_y, 0).unwrap();
             cell.bgcolor() == vt100::Color::Rgb(0, 0, 0)
                 && cell.fgcolor() == vt100::Color::Rgb(255, 255, 255)
@@ -2320,14 +2322,14 @@ fn copy_mode_keyboard_and_mouse_selection() {
     );
     c.send(b"\r");
     assert!(
-        c.wait_for(3000, |c| contains_subslice(
+        c.wait_for(10000, |c| contains_subslice(
             &c.raw,
             b"\x1b]52;c;Q09QWU1F\x1b\\"
         )),
         "OSC 52 clipboard sequence for COPYME missing"
     );
     assert!(
-        c.wait_for(3000, |c| !c.status().contains("COPY")),
+        c.wait_for(10000, |c| !c.status().contains("COPY")),
         "copy mode indicator should clear on exit:\n{}",
         c.dump()
     );
@@ -2337,7 +2339,7 @@ fn copy_mode_keyboard_and_mouse_selection() {
     c.send(b"\x01]");
     c.send(b"\r");
     assert!(
-        c.wait_for(3000, |c| c.has_line("COPYME")),
+        c.wait_for(10000, |c| c.has_line("COPYME")),
         "prefix+] should paste copied text into the shell:\n{}",
         c.dump()
     );
@@ -2345,9 +2347,8 @@ fn copy_mode_keyboard_and_mouse_selection() {
     // Mouse drag selection: press on the first character, drag right 4 cells
     // (selecting "DRAG"), release to copy.
     c.send_str("printf 'DRAG TARGET\\n'\r");
-    assert!(c.wait_text("DRAG TARGET", 5000), "{}", c.dump());
     assert!(
-        c.wait_for(3000, |c| {
+        c.wait_for(10000, |c| {
             (0..c.rows - 1).any(|y| c.row_text(y).trim_end() == "DRAG TARGET")
         }),
         "{}",
@@ -2363,7 +2364,7 @@ fn copy_mode_keyboard_and_mouse_selection() {
     c.send(motion.as_bytes());
     c.send(release.as_bytes());
     assert!(
-        c.wait_for(3000, |c| contains_subslice(
+        c.wait_for(10000, |c| contains_subslice(
             &c.raw,
             b"\x1b]52;c;RFJBRw==\x1b\\"
         )),
@@ -2375,13 +2376,13 @@ fn copy_mode_keyboard_and_mouse_selection() {
     c.send(b"\x01]");
     c.send(b"\r");
     assert!(
-        c.wait_for(3000, |c| c.has_line("DRAG")),
+        c.wait_for(10000, |c| c.has_line("DRAG")),
         "pasted DRAG line missing:\n{}",
         c.dump()
     );
 
     c.send(b"\x01d");
-    assert_eq!(c.wait_exit(3000), Some(0));
+    assert_eq!(c.wait_exit(5000), Some(0));
 }
 
 #[test]

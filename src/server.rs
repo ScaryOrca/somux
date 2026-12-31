@@ -455,6 +455,7 @@ struct Client {
     stream: UnixStream,
     rows: u16,
     cols: u16,
+    last_active: u64,
     kind: ClientKind,
     renderer: Renderer,
     overlay: Overlay,
@@ -615,6 +616,7 @@ fn make_client(id: ClientId, stream: UnixStream) -> Client {
         stream,
         rows: 0,
         cols: 0,
+        last_active: 0,
         kind: ClientKind::Pending,
         renderer: Renderer::new(),
         overlay: Overlay::None,
@@ -786,7 +788,11 @@ impl Server {
                         client.closing = true;
                     }
                     if client.closing {
+                        let attached = client_session_id(&client);
                         let _ = client.stream.shutdown(Shutdown::Both);
+                        if let Some(session_id) = attached {
+                            self.resize_session_to_latest_client(session_id);
+                        }
                     } else {
                         self.clients.insert(client_id, client);
                     }
@@ -794,7 +800,11 @@ impl Server {
             }
             Event::ClientDisconnected { client_id } => {
                 if let Some(client) = self.clients.remove(&client_id) {
+                    let attached = client_session_id(&client);
                     let _ = client.stream.shutdown(Shutdown::Both);
+                    if let Some(session_id) = attached {
+                        self.resize_session_to_latest_client(session_id);
+                    }
                 }
             }
             Event::PtyOutput { pane_id, data } => {
@@ -877,6 +887,7 @@ impl Server {
             },
             ClientKind::Attached { session_id } => match frame.kind {
                 C_INPUT => {
+                    self.activate_client(client, session_id);
                     client.buf.extend_from_slice(&frame.payload);
                     self.process_client_buffer(client);
                     if client.force_redraw {
@@ -958,28 +969,20 @@ impl Server {
         match result {
             Err(msg) => self.send_and_close(client, S_ERROR, msg.as_bytes()),
             Ok(session_id) => {
-                if let Some(si) = self.session_index(session_id) {
-                    if self.sessions[si].rows != rows || self.sessions[si].cols != cols {
-                        self.sessions[si].rows = rows;
-                        self.sessions[si].cols = cols;
-                        self.recompute_layout(si);
-                        self.mark_session_redraw(session_id);
-                    }
-                } else {
+                if self.session_index(session_id).is_none() {
                     self.send_and_close(client, S_ERROR, b"session disappeared");
                     return;
                 }
                 client.kind = ClientKind::Attached { session_id };
                 client.rows = rows;
                 client.cols = cols;
+                self.activate_client(client, session_id);
+                if let Some(si) = self.session_index(session_id) {
+                    self.sessions[si].active_seq = client.last_active;
+                }
                 client.renderer.invalidate();
                 client.dirty = true;
                 self.had_session = true;
-                self.seq += 1;
-                let seq = self.seq;
-                if let Some(si) = self.session_index(session_id) {
-                    self.sessions[si].active_seq = seq;
-                }
                 if protocol::write_frame(&mut client.stream, S_ATTACH_OK, &[]).is_err() {
                     client.closing = true;
                 }
@@ -1006,19 +1009,52 @@ impl Server {
         self.running = false;
     }
 
-    fn handle_resize(&mut self, client: &mut Client, session_id: u64, rows: u16, cols: u16) {
+    fn set_session_size(&mut self, session_id: u64, rows: u16, cols: u16) -> bool {
+        let Some(si) = self.session_index(session_id) else {
+            return false;
+        };
         let rows = rows.clamp(MIN_ROWS, MAX_DIM);
         let cols = cols.clamp(MIN_COLS, MAX_DIM);
-        client.rows = rows;
-        client.cols = cols;
-        if let Some(si) = self.session_index(session_id)
-            && (self.sessions[si].rows != rows || self.sessions[si].cols != cols)
-        {
-            self.sessions[si].rows = rows;
-            self.sessions[si].cols = cols;
-            self.recompute_layout(si);
-            self.mark_session_redraw(session_id);
+        if self.sessions[si].rows == rows && self.sessions[si].cols == cols {
+            return false;
         }
+        self.sessions[si].rows = rows;
+        self.sessions[si].cols = cols;
+        self.recompute_layout(si);
+        self.mark_session_redraw(session_id);
+        true
+    }
+
+    fn activate_client(&mut self, client: &mut Client, session_id: u64) -> bool {
+        self.seq += 1;
+        client.last_active = self.seq;
+        let changed = self.set_session_size(session_id, client.rows, client.cols);
+        if changed {
+            client.renderer.invalidate();
+            client.dirty = true;
+        }
+        changed
+    }
+
+    fn resize_session_to_latest_client(&mut self, session_id: u64) {
+        let Some((rows, cols)) = self
+            .clients
+            .values()
+            .filter(|c| {
+                matches!(c.kind, ClientKind::Attached { session_id: sid } if sid == session_id)
+            })
+            .max_by_key(|c| c.last_active)
+            .map(|c| (c.rows, c.cols))
+        else {
+            return;
+        };
+        self.set_session_size(session_id, rows, cols);
+    }
+
+    fn handle_resize(&mut self, client: &mut Client, session_id: u64, rows: u16, cols: u16) {
+        client.rows = rows.clamp(MIN_ROWS, MAX_DIM);
+        client.cols = cols.clamp(MIN_COLS, MAX_DIM);
+        self.activate_client(client, session_id);
         client.renderer.invalidate();
         client.dirty = true;
     }
@@ -1579,23 +1615,22 @@ impl Server {
     }
 
     fn switch_client_session(&mut self, client: &mut Client, target_id: u64) {
-        let Some(si) = self.session_index(target_id) else {
+        if self.session_index(target_id).is_none() {
             return;
-        };
-        let rows = client.rows.clamp(MIN_ROWS, MAX_DIM);
-        let cols = client.cols.clamp(MIN_COLS, MAX_DIM);
-        if self.sessions[si].rows != rows || self.sessions[si].cols != cols {
-            self.sessions[si].rows = rows;
-            self.sessions[si].cols = cols;
-            self.recompute_layout(si);
-            self.mark_session_redraw(target_id);
         }
-        self.seq += 1;
-        let seq = self.seq;
-        self.sessions[si].active_seq = seq;
+        let old_session = client_session_id(client);
         client.kind = ClientKind::Attached {
             session_id: target_id,
         };
+        self.activate_client(client, target_id);
+        if let Some(si) = self.session_index(target_id) {
+            self.sessions[si].active_seq = client.last_active;
+        }
+        if let Some(old) = old_session
+            && old != target_id
+        {
+            self.resize_session_to_latest_client(old);
+        }
         client.renderer.invalidate();
         client.dirty = true;
         client.overlay = Overlay::None;

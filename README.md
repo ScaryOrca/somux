@@ -179,7 +179,9 @@ working directory when opening a new buffer or split.
 - Panes are full PTY-backed terminals emulated with the `vt100` crate. Common
   terminal queries (cursor position report `CSI 6n`, device status `CSI 5n`,
   primary/secondary device attributes) are answered so interactive programs
-  don't hang waiting for replies.
+  don't hang waiting for replies. Cursor visibility and shape requests from
+  the active pane (DECSCUSR: block, underline, or vertical bar, blinking or
+  steady) are forwarded to the outer terminal.
 - On attach the client asks the outer terminal for its default foreground and
   background colors (OSC 10 / OSC 11). Panes answer color-scheme queries from
   child programs (OSC 10/11/12, `CSI ?996n`) and shells receive a matching

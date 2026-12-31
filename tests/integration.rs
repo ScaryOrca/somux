@@ -2033,6 +2033,69 @@ fn panes_answer_color_scheme_queries_for_light_terminal() {
 }
 
 #[test]
+fn pane_cursor_style_is_forwarded_to_outer_terminal() {
+    let env = TestEnv::new("cursor-style");
+    let socket = env.socket.clone();
+    let cwd = env.cwd.clone();
+    let mut c = TestClient::spawn(&["new", "-s", "cursor"], &socket, &cwd, 15, 80);
+    assert!(c.wait_status_contains("1: sh", 5000), "{}", c.dump());
+
+    c.send_str("printf '\\033[6 q'\r");
+    assert!(
+        c.wait_for(3000, |c| {
+            c.parser.screen().cursor_style() == vt100::CursorStyle::SteadyVerticalBar
+        }),
+        "steady vertical bar cursor should be forwarded:\n{}",
+        c.dump()
+    );
+
+    c.send_str("printf '\\033[5 q'\r");
+    assert!(
+        c.wait_for(3000, |c| {
+            c.parser.screen().cursor_style() == vt100::CursorStyle::BlinkVerticalBar
+        }),
+        "blinking vertical bar cursor should be forwarded:\n{}",
+        c.dump()
+    );
+
+    c.send_str("printf '\\033[3 q'\r");
+    assert!(
+        c.wait_for(3000, |c| {
+            c.parser.screen().cursor_style() == vt100::CursorStyle::BlinkUnderline
+        }),
+        "blinking underline cursor should be forwarded:\n{}",
+        c.dump()
+    );
+
+    c.send_str("printf '\\033[0 q'\r");
+    assert!(
+        c.wait_for(3000, |c| {
+            c.parser.screen().cursor_style() == vt100::CursorStyle::Default
+        }),
+        "default cursor style should be forwarded:\n{}",
+        c.dump()
+    );
+
+    c.send_str("printf '\\033[6 q'\r");
+    assert!(
+        c.wait_for(3000, |c| {
+            c.parser.screen().cursor_style() == vt100::CursorStyle::SteadyVerticalBar
+        }),
+        "vertical bar cursor should be forwarded before detach:\n{}",
+        c.dump()
+    );
+
+    // Detaching restores the outer terminal's default cursor style.
+    c.send(b"\x01d");
+    assert_eq!(c.wait_exit(3000), Some(0));
+    assert_eq!(
+        c.parser.screen().cursor_style(),
+        vt100::CursorStyle::Default,
+        "detach should restore the default cursor style"
+    );
+}
+
+#[test]
 fn scrollback_mouse_wheel_and_click_focus() {
     let env = TestEnv::new("scroll");
     let socket = env.socket.clone();

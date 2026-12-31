@@ -513,8 +513,10 @@ pub fn cmd_attach(socket: &Path, create: bool, name: Option<String>) -> i32 {
     {
         let mut out = stdout.lock();
         // Alternate screen, hide cursor, disable auto-wrap, enable SGR mouse
-        // reporting (button-event tracking), clear screen.
-        let _ = out.write_all(b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1002h\x1b[?1006h\x1b[2J\x1b[H");
+        // reporting (button-event tracking), reset cursor style, clear screen.
+        let _ = out.write_all(
+            b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1002h\x1b[?1006h\x1b[0 q\x1b[2J\x1b[H",
+        );
         let _ = out.flush();
     }
 
@@ -646,7 +648,9 @@ fn restore_terminal(raw: &mut RawMode) {
     let stdout = io::stdout();
     {
         let mut out = stdout.lock();
-        let _ = out.write_all(b"\x1b[0m\x1b[?25h\x1b[?7h\x1b[?1006l\x1b[?1002l\x1b[?1049l");
+        let _ = out.write_all(
+            b"\x1b[0m\x1b[?25h\x1b[0 q\x1b[?7h\x1b[?1006l\x1b[?1002l\x1b[?1049l",
+        );
         let _ = out.flush();
     }
     raw.restore();

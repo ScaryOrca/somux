@@ -65,6 +65,53 @@ impl Style {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CursorStyle {
+    #[default]
+    Default,
+    BlinkBlock,
+    SteadyBlock,
+    BlinkUnderline,
+    SteadyUnderline,
+    BlinkVerticalBar,
+    SteadyVerticalBar,
+}
+
+impl CursorStyle {
+    fn decscusr(self) -> &'static [u8] {
+        match self {
+            Self::Default => b"\x1b[0 q",
+            Self::BlinkBlock => b"\x1b[1 q",
+            Self::SteadyBlock => b"\x1b[2 q",
+            Self::BlinkUnderline => b"\x1b[3 q",
+            Self::SteadyUnderline => b"\x1b[4 q",
+            Self::BlinkVerticalBar => b"\x1b[5 q",
+            Self::SteadyVerticalBar => b"\x1b[6 q",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cursor {
+    pub row: u16,
+    pub col: u16,
+    pub style: CursorStyle,
+}
+
+impl Cursor {
+    pub const fn new(row: u16, col: u16) -> Self {
+        Self {
+            row,
+            col,
+            style: CursorStyle::Default,
+        }
+    }
+
+    pub const fn with_style(row: u16, col: u16, style: CursorStyle) -> Self {
+        Self { row, col, style }
+    }
+}
+
 /// Compact cell content. Blank and single-character cells avoid heap
 /// allocation; only multi-codepoint graphemes (e.g. combining marks) allocate.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -393,14 +440,23 @@ fn emit_sgr(out: &mut Vec<u8>, style: &Style) {
     out.extend_from_slice(s.as_bytes());
 }
 
-#[derive(Default)]
 pub struct Renderer {
     prev: Option<Grid>,
+    cursor_style: CursorStyle,
+}
+
+impl Default for Renderer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { prev: None }
+        Self {
+            prev: None,
+            cursor_style: CursorStyle::Default,
+        }
     }
 
     /// Forces the next render to clear the terminal and redraw everything.
@@ -409,12 +465,12 @@ impl Renderer {
     }
 
     /// Renders `grid` as an ANSI update and returns the bytes to send to the
-    /// client terminal. `cursor` is the desired visible cursor position, or
-    /// `None` to hide it.
+    /// client terminal. `cursor` is the desired visible cursor position and
+    /// style, or `None` to hide it.
     ///
     /// Takes ownership of `grid` and keeps it as the previous frame for the
     /// next diff, avoiding a full deep clone on every render.
-    pub fn render(&mut self, grid: Grid, cursor: Option<(u16, u16)>) -> Vec<u8> {
+    pub fn render(&mut self, grid: Grid, cursor: Option<Cursor>) -> Vec<u8> {
         let mut out = Vec::with_capacity(4096);
         // Synchronized output (ignored by terminals that don't support it).
         out.extend_from_slice(b"\x1b[?2026h");
@@ -459,9 +515,13 @@ impl Renderer {
         }
         // Reset attributes before moving the cursor.
         out.extend_from_slice(b"\x1b[0m");
-        if let Some((r, c)) = cursor {
-            let r = r.min(grid.rows.saturating_sub(1));
-            let c = c.min(grid.cols.saturating_sub(1));
+        if let Some(cursor) = cursor {
+            let r = cursor.row.min(grid.rows.saturating_sub(1));
+            let c = cursor.col.min(grid.cols.saturating_sub(1));
+            if cursor.style != self.cursor_style {
+                out.extend_from_slice(cursor.style.decscusr());
+                self.cursor_style = cursor.style;
+            }
             let _ = write!(out, "\x1b[{};{}H\x1b[?25h", r + 1, c + 1);
         }
         out.extend_from_slice(b"\x1b[?2026l");
@@ -555,12 +615,59 @@ mod tests {
         );
 
         let mut renderer = Renderer::new();
-        let out = renderer.render(grid.clone(), Some((2, 3)));
+        let out = renderer.render(grid.clone(), Some(Cursor::new(2, 3)));
         let mut parser = vt100::Parser::new(nz(4), nz(12), 0);
         parser.process(&out);
         assert_screen_matches(&parser, &grid);
         assert_eq!(parser.screen().cursor_position(), (2, 3));
         assert!(!parser.screen().hide_cursor());
+    }
+
+    #[test]
+    fn render_cursor_style() {
+        let grid = Grid::new(3, 8);
+        let mut renderer = Renderer::new();
+        let mut parser = vt100::Parser::new(nz(3), nz(8), 0);
+
+        let out = renderer.render(
+            grid.clone(),
+            Some(Cursor::with_style(1, 2, CursorStyle::SteadyVerticalBar)),
+        );
+        assert!(out.windows(5).any(|w| w == b"\x1b[6 q"));
+        parser.process(&out);
+        assert_eq!(
+            parser.screen().cursor_style(),
+            vt100::CursorStyle::SteadyVerticalBar
+        );
+
+        // Unchanged style is not re-emitted on the next frame.
+        let out = renderer.render(
+            grid.clone(),
+            Some(Cursor::with_style(1, 2, CursorStyle::SteadyVerticalBar)),
+        );
+        assert!(!out.windows(5).any(|w| w == b"\x1b[6 q"));
+        parser.process(&out);
+
+        // Changing style emits the new DECSCUSR sequence.
+        let out = renderer.render(
+            grid.clone(),
+            Some(Cursor::with_style(1, 2, CursorStyle::BlinkUnderline)),
+        );
+        assert!(out.windows(5).any(|w| w == b"\x1b[3 q"));
+        parser.process(&out);
+        assert_eq!(
+            parser.screen().cursor_style(),
+            vt100::CursorStyle::BlinkUnderline
+        );
+
+        // Hidden cursor leaves the style alone; reappearing resets it to default.
+        let out = renderer.render(grid.clone(), None);
+        parser.process(&out);
+        assert!(parser.screen().hide_cursor());
+        let out = renderer.render(grid.clone(), Some(Cursor::new(0, 0)));
+        assert!(out.windows(5).any(|w| w == b"\x1b[0 q"));
+        parser.process(&out);
+        assert_eq!(parser.screen().cursor_style(), vt100::CursorStyle::Default);
     }
 
     #[test]
@@ -570,7 +677,7 @@ mod tests {
         grid.put_str(0, 0, 20, "first line", s1);
         let mut renderer = Renderer::new();
         let mut parser = vt100::Parser::new(nz(5), nz(20), 0);
-        let out1 = renderer.render(grid.clone(), Some((0, 0)));
+        let out1 = renderer.render(grid.clone(), Some(Cursor::new(0, 0)));
         parser.process(&out1);
         assert_screen_matches(&parser, &grid);
 
@@ -587,11 +694,11 @@ mod tests {
 
         // Wide char replacement: narrow text -> wide glyph -> narrow text.
         grid.put_str(0, 1, 20, "漢a", Style::default());
-        let out3 = renderer.render(grid.clone(), Some((4, 19)));
+        let out3 = renderer.render(grid.clone(), Some(Cursor::new(4, 19)));
         parser.process(&out3);
         assert_screen_matches(&parser, &grid);
         grid.put_str(0, 1, 20, "xyz", Style::default());
-        let out4 = renderer.render(grid.clone(), Some((4, 19)));
+        let out4 = renderer.render(grid.clone(), Some(Cursor::new(4, 19)));
         parser.process(&out4);
         assert_screen_matches(&parser, &grid);
     }

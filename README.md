@@ -14,6 +14,8 @@ limited.
 - **Buffers are hidden** — Press **`Ctrl+a b`** to open a buffer list and pick
 another one.
 
+![somux screenshot](assets/screenshot.png)
+
 ## Build and run
 
 Requires a Rust toolchain (edition 2024, Rust 1.88+).
@@ -215,7 +217,3 @@ Ctrl+a forwarding, terminal resize, scrollback via mouse wheel and
 PageUp/PageDown/Home/End, click-to-focus, mouse-event encoding, keyboard copy
 mode selection, mouse drag selection, OSC 52 clipboard copy, and internal
 paste.
-
-## License
-
-MIT — see [LICENSE](LICENSE).

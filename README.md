@@ -8,7 +8,7 @@ buffers (like tmux windows) and split panes, but fewer features.
   screen. Press **`Ctrl+a b`** to open a buffer list and pick another one.
 - A **black status bar at the bottom with white text** shows the current
   session name and the active buffer's name (plus the pending-prefix indicator
-  while the prefix key is held).
+  while the prefix key is held, and a `COPY` indicator in copy mode).
 - The somux UI uses a **monochrome colorscheme** (black, white and grays only).
   Colors emitted by programs inside panes are passed through unchanged.
 
@@ -122,7 +122,8 @@ buffer is marked `(current)`; the selected row is shown by inverted colors with
 no arrow marker, and there is no help text below the list.
 
 While the prefix is pending the right side of the status bar shows a bright
-white `^a …` indicator. A bare Esc cancels the pending prefix after ~60 ms.
+white `^a …` indicator; while in copy mode it shows a bright white `COPY`
+indicator. A bare Esc cancels the pending prefix after ~60 ms.
 
 Resizing is sticky while you keep holding `Ctrl`: after the first `^a` +
 `Ctrl`/`Alt` + arrow, keep tapping `Ctrl`/`Alt` + arrows to resize further
@@ -177,7 +178,7 @@ working directory when opening a new buffer or split.
   bar shows the session name on the left (bold white) and the active buffer's
   white, non-bold `N: title` label (for example ` main  2: editor`). Normally
   the rest of the bar is empty; while the prefix is pending the right side
-  shows the bright white `^a …` indicator.
+  shows the bright white `^a …` indicator, and in copy mode it shows `COPY`.
 - Pane area occupies the whole screen above the one-row status bar.
 - Each buffer owns a binary split layout tree of panes. Panes are separated by
   shared border lines only (no outer frame around the layout), joined with

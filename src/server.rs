@@ -2935,7 +2935,12 @@ impl Server {
 
         // Status bar along the bottom row.
         if rows > 0 {
-            draw_status_bar(&mut grid, rows - 1, session, client);
+            let copy_mode_active = session
+                .buffers
+                .get(session.active_buffer)
+                .and_then(|buffer| self.panes.get(&buffer.active_pane))
+                .is_some_and(|pane| pane.copy_mode.is_some());
+            draw_status_bar(&mut grid, rows - 1, session, client, copy_mode_active);
         }
 
         // Toast (hidden while a modal overlay is open).
@@ -3006,7 +3011,13 @@ impl Server {
     }
 }
 
-fn draw_status_bar(grid: &mut Grid, y: u16, session: &Session, client: &Client) {
+fn draw_status_bar(
+    grid: &mut Grid,
+    y: u16,
+    session: &Session,
+    client: &Client,
+    copy_mode_active: bool,
+) {
     let cols = grid.cols;
     if cols == 0 || y >= grid.rows {
         return;
@@ -3041,19 +3052,23 @@ fn draw_status_bar(grid: &mut Grid, y: u16, session: &Session, client: &Client) 
         }
     }
 
-    // Right-aligned bright indicator only while the prefix is pending.
-    if client.prefix_pending {
-        let hint = " ^a … ";
+    // Right-aligned bright indicator for the pending prefix or copy mode.
+    let (hint, narrow_hint) = if client.prefix_pending {
+        (" ^a … ", Some(" ^a "))
+    } else if copy_mode_active {
+        (" COPY ", None)
+    } else {
+        ("", None)
+    };
+    if !hint.is_empty() {
         let hint_style = Style::new(C_WHITE, bg).bold();
-        let hint_w = display_width(hint) as u16;
-        if cols >= hint_w {
-            let hx = cols - hint_w;
-            if hx > content_end {
-                grid.put_str(hx, y, hint_w, hint, hint_style);
-            } else if cols >= 4 {
-                let sx = cols - 4;
-                if sx > content_end {
-                    grid.put_str(sx, y, 4, " ^a ", hint_style);
+        for candidate in std::iter::once(hint).chain(narrow_hint) {
+            let candidate_w = display_width(candidate) as u16;
+            if cols >= candidate_w {
+                let hx = cols - candidate_w;
+                if hx > content_end {
+                    grid.put_str(hx, y, candidate_w, candidate, hint_style);
+                    break;
                 }
             }
         }

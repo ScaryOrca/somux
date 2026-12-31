@@ -3454,30 +3454,18 @@ fn draw_prompt(
     let popup_fill = Style::new(colors.fg, colors.bg);
     let border = Style::new(colors.border, colors.bg);
     let title_style = Style::new(colors.title, colors.bg).bold();
-    let dim_style = Style::new(colors.dim, colors.bg);
     let text_style = Style::new(colors.fg, colors.bg);
 
-    let (title, question, hint, input): (&str, &str, &str, Option<&str>) = match prompt.kind {
-        PromptKind::RenameBuffer => ("Rename buffer", "", "", Some(prompt.input.as_str())),
-        PromptKind::RenameSession => ("Rename session", "", "", Some(prompt.input.as_str())),
-        PromptKind::KillPane => (
-            "Kill pane",
-            "Kill the active pane? [y/N]",
-            "y confirm · n/Esc cancel",
-            None,
-        ),
-        PromptKind::KillBuffer => (
-            "Kill buffer",
-            "Kill the active buffer? [y/N]",
-            "y confirm · n/Esc cancel",
-            None,
-        ),
+    let (title, question, input): (&str, &str, Option<&str>) = match prompt.kind {
+        PromptKind::RenameBuffer => ("Rename buffer", "", Some(prompt.input.as_str())),
+        PromptKind::RenameSession => ("Rename session", "", Some(prompt.input.as_str())),
+        PromptKind::KillPane => ("Kill pane", "Kill the active pane? [y/N]", None),
+        PromptKind::KillBuffer => ("Kill buffer", "Kill the active buffer? [y/N]", None),
     };
-    let content_w = display_width(question).max(display_width(hint)).max(22) as u16;
+    let content_w = display_width(question).max(22) as u16;
     let w = (content_w + 4).clamp(30, 52).min(area.w);
-    // Rename prompts are compact input dialogs with no hint row below the
-    // input; kill confirmations keep their y/N hint.
-    let h = if input.is_some() { 3u16 } else { 4u16 }.min(area.h);
+    // All prompts are compact dialogs with no separate hint row.
+    let h = 3u16.min(area.h);
     if h < 3 {
         return None;
     }
@@ -3512,15 +3500,6 @@ fn draw_prompt(
             let cursor_x = (field_x + vw as u16)
                 .min(rect.x + rect.w.saturating_sub(2))
                 .max(rect.x + 1);
-            if rect.h >= 4 && inner_w > 0 {
-                grid.put_str(
-                    inner_x,
-                    rect.y + 2,
-                    inner_w,
-                    &truncate_width(hint, inner_w as usize),
-                    dim_style,
-                );
-            }
             return Some((rect.y + 1, cursor_x));
         }
         return None;
@@ -3533,15 +3512,6 @@ fn draw_prompt(
             &truncate_width(question, inner_w as usize),
             text_style,
         );
-        if rect.h >= 4 {
-            grid.put_str(
-                inner_x,
-                rect.y + 2,
-                inner_w,
-                &truncate_width(hint, inner_w as usize),
-                dim_style,
-            );
-        }
     }
     None
 }

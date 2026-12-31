@@ -180,9 +180,9 @@ rather than following the active pane's current directory.
 - All dialogs and popups (buffer picker, session chooser, rename/kill prompts,
   and help overlay) share the same colorscheme: white background with black
   text and border, dark gray hints, and an inverted selected row (black
-  background with white text). Rename buffer/session prompts are compact input
-  dialogs with no hint line; kill confirmations keep their `y/N` hint. Toasts
-  are white with black text.
+  background with white text). Rename and kill prompts are compact dialogs
+  with no separate hint line; kill confirmations show `[y/N]` in the question.
+  Toasts are white with black text.
 - Closing a pane collapses its split and focuses its sibling pane. Closing the
   last pane in a buffer closes the buffer; closing the last buffer ends the
   session and detaches its clients.

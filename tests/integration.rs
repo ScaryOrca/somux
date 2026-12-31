@@ -1412,6 +1412,16 @@ fn panes_split_focus_zoom_resize_kill() {
         "kill prompt missing:\n{}",
         c.dump()
     );
+    assert!(
+        c.screen_text().contains("Kill the active pane? [y/N]"),
+        "kill prompt question missing:\n{}",
+        c.dump()
+    );
+    assert!(
+        !c.screen_text().contains("y confirm"),
+        "kill prompt should not show extra help text:\n{}",
+        c.dump()
+    );
     c.send(b"y");
     assert!(
         c.wait_gone("BOTTOM_RIGHT_MARK", 3000),

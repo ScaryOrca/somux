@@ -1,24 +1,14 @@
 # somux
 
-A small terminal multiplexer written in Rust, with tmux-like sessions,
-buffers (like tmux windows) and split panes, but fewer features.
+**somux** (ScaryOrca's multiplexer) is my take on a multiplexer. It's the only
+multiplexer that works exactly how I want it to work. Customization options are
+limited.
 
-- Prefix key is **Ctrl+a** (instead of tmux's Ctrl+b).
-- **Buffers are hidden** — only the active buffer is visible, filling the
-  screen. Press **`Ctrl+a b`** to open a buffer list and pick another one.
-- A **black status bar at the bottom with white text** shows the current
-  session name and the active buffer's name (plus the pending-prefix indicator
-  while the prefix key is held, and a `COPY` indicator in copy mode).
-- The somux UI uses a **monochrome colorscheme** (black, white and grays only).
-  Colors emitted by programs inside panes are passed through unchanged.
+## Features
 
-```
- sh-5.3$ echo hello
- hello
- sh-5.3$
-
- main  1: shell
-```
+- Prefix key is **Ctrl+a**
+- **Buffers are hidden** — Press **`Ctrl+a b`** to open a buffer list and pick
+another one.
 
 ## Build and run
 
@@ -39,22 +29,6 @@ somux
 
 > In this environment Rust was installed via rustup into `~/.cargo/bin`; run
 > `source ~/.cargo/env` (or add `~/.cargo/bin` to `PATH`) before using `cargo`.
-
-## Releases
-
-Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a
-`v*` tag is pushed. Update the version in `Cargo.toml` first, then tag and push:
-
-```sh
-git tag -a v0.1.0 -m "v0.1.0"
-git push origin main --follow-tags
-```
-
-The workflow verifies the tag matches `Cargo.toml`, runs the tests, builds the
-release binary, and publishes
-`somux-v0.1.0-x86_64-unknown-linux-gnu.tar.gz` plus `SHA256SUMS` on the GitHub
-Release page. The binary is built on Ubuntu (glibc-based); for older-glibc
-compatibility, switch the runner to an older Ubuntu image or build with musl.
 
 ## Command line
 
@@ -209,53 +183,6 @@ working directory when opening a new buffer or split.
   child programs (OSC 10/11/12, `CSI ?996n`) and shells receive a matching
   `COLORFGBG`, so theme-aware apps like OpenCode pick light or dark mode to
   match your terminal.
-
-## Not included (the "less features" part)
-
-- No scrollback search, line/rectangular selection, or clipboard history.
-- No mouse dragging to resize pane borders (use keyboard resizing).
-- No configuration file, plugins, scripting/command prompt, or layouts beyond
-  half splits (with adjustable ratios).
-- No pane border titles, activity bells, or linked sessions.
-- Terminal title changes (OSC 0/2) and clipboard sequences (OSC 52) from child
-  programs are not forwarded or applied to the outer terminal.
-
-## Architecture
-
-```
-src/main.rs       CLI parsing, socket path, dispatch to client/server
-src/protocol.rs   Length-prefixed framing + attach/resize encoding over Unix socket
-src/client.rs     Raw mode, alternate screen, signal/self-pipe poll loop, output thread
-src/server.rs     Event loop, sessions/buffers/panes, key handling, overlays, UI composition
-src/pty.rs        PTY allocation, shell spawning, reader/writer/waiter threads
-src/grid.rs       Cell grid + style/color model + ANSI diff renderer
-src/layout.rs     Binary split tree, rectangle and separator geometry
-src/input.rs      Incremental key decoder (UTF-8, CSI/SS3 arrows, modifiers)
-src/event.rs      Internal server event enum
-tests/            End-to-end PTY tests
-```
-
-Highlights:
-
-- **Client/server**: the server owns PTYs and terminal state; the client puts
-  the real terminal into raw mode and alternate screen, forwards stdin bytes,
-  resize events and signals, and writes rendered ANSI frames from the server to
-  stdout. Detaching is just closing that connection — sessions survive.
-- **Server event loop**: a single thread owns all state and receives events
-  (client frames, PTY output/close, child exit, new connections) over an mpsc
-  channel. Each PTY has a reader thread; each pane has a writer thread so a
-  slow/blocked child cannot stall the server. Shells are spawned with
-  `openpty` + `fork` + `execv` and CLOEXEC fds.
-- **Rendering**: each frame is composed into a full `Grid` (active buffer's
-  pane contents copied from `vt100` screens, separators, bottom status bar,
-  overlays, toast), then diffed against the previous frame and sent as minimal
-  ANSI updates. Wide characters, truecolor/indexed colors and SGR attributes
-  are preserved. Output is wrapped in synchronized-update markers
-  (`CSI ?2026h/l`) and auto-wrap is disabled while attached.
-- **Input**: normal input bytes are forwarded to the active pane untouched
-  except for stealing Ctrl+a (0x01) as the prefix. After the prefix or while an
-  overlay/prompt is open, an incremental decoder handles UTF-8, arrows/CSI/SS3
-  with modifiers, Esc timeouts, etc.
 
 ## Tests
 

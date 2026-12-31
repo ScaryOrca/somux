@@ -1,5 +1,9 @@
 # somux
 
+[![Release](https://img.shields.io/github/v/release/ScaryOrca/somux)](https://github.com/ScaryOrca/somux/releases/latest)
+[![Build and tests](https://img.shields.io/github/actions/workflow/status/ScaryOrca/somux/ci.yml?branch=main&label=build%20%26%20tests)](https://github.com/ScaryOrca/somux/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **somux** (ScaryOrca's multiplexer) is my take on a multiplexer. It's the only
 multiplexer that works exactly how I want it to work. Customization options are
 limited.

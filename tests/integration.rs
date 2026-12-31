@@ -2126,6 +2126,11 @@ fn copy_mode_keyboard_and_mouse_selection() {
     // Enter copy mode (prefix+[), move up to the output line, Home, Space to
     // anchor, Right x5 to select "COPYME", then Enter to copy and exit.
     c.send(b"\x01[");
+    assert!(
+        c.wait_for(2000, |c| c.status().trim_end().ends_with("COPY")),
+        "copy mode indicator should be on the right of the status bar:\n{}",
+        c.dump()
+    );
     c.send(b"\x1b[A");
     c.send(b"\x1b[H");
     c.send(b" ");
@@ -2148,6 +2153,11 @@ fn copy_mode_keyboard_and_mouse_selection() {
             b"\x1b]52;c;Q09QWU1F\x1b\\"
         )),
         "OSC 52 clipboard sequence for COPYME missing"
+    );
+    assert!(
+        c.wait_for(3000, |c| !c.status().contains("COPY")),
+        "copy mode indicator should clear on exit:\n{}",
+        c.dump()
     );
 
     // Internal clipboard paste: prefix+] writes the copied text to the pane.

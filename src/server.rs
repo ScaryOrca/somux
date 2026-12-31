@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
 use crate::event::{ClientId, Event, PaneId};
-use crate::grid::{Cell, Color, Grid, Renderer, Style, Symbol, display_width, truncate_width};
+use crate::grid::{
+    Cell, Color, Cursor, CursorStyle, Grid, Renderer, Style, Symbol, display_width, truncate_width,
+};
 use crate::input::{self, Decoded, Direction, Key};
 use crate::layout::{self, MIN_PANE_HEIGHT, MIN_PANE_WIDTH, Node, Rect, SplitDir};
 use crate::protocol::{
@@ -2897,7 +2899,7 @@ impl Server {
         }
     }
 
-    fn compose_grid(&self, client: &Client, si: usize) -> (Grid, Option<(u16, u16)>) {
+    fn compose_grid(&self, client: &Client, si: usize) -> (Grid, Option<Cursor>) {
         let session = &self.sessions[si];
         let rows = session.rows.max(1);
         let cols = session.cols.max(1);
@@ -2905,7 +2907,7 @@ impl Server {
         let outer = pane_area(session);
 
         // Active buffer panes fill the screen above the status bar.
-        let mut pane_cursor: Option<(u16, u16)> = None;
+        let mut pane_cursor: Option<Cursor> = None;
         let mut active_rect: Option<Rect> = None;
         if let Some(buffer) = session.buffers.get(session.active_buffer) {
             if buffer.zoomed {
@@ -2955,7 +2957,8 @@ impl Server {
         match &client.overlay {
             Overlay::None => {}
             Overlay::Prompt(prompt) => {
-                cursor = draw_prompt(&mut grid, outer, prompt, DIALOG_ON_WHITE);
+                cursor = draw_prompt(&mut grid, outer, prompt, DIALOG_ON_WHITE)
+                    .map(|(row, col)| Cursor::new(row, col));
             }
             Overlay::Chooser { selected } => {
                 let names: Vec<String> = self
@@ -2999,8 +3002,8 @@ impl Server {
                         label
                     })
                     .collect();
-                cursor =
-                    draw_buffer_chooser(&mut grid, outer, query, &names, selected, DIALOG_ON_WHITE);
+                cursor = draw_buffer_chooser(&mut grid, outer, query, &names, selected, DIALOG_ON_WHITE)
+                    .map(|(row, col)| Cursor::new(row, col));
             }
             Overlay::Help => {
                 draw_help(&mut grid, outer, DIALOG_ON_WHITE);
@@ -3075,14 +3078,14 @@ fn draw_status_bar(
     }
 }
 
-fn pane_cursor_in(pane: &Pane, rect: Rect) -> Option<(u16, u16)> {
+fn pane_cursor_in(pane: &Pane, rect: Rect) -> Option<Cursor> {
     if let Some(cm) = pane.copy_mode {
         let screen = pane.parser.screen();
         let view_top = screen.scrollback_len().saturating_sub(screen.scrollback());
         if cm.cursor_line >= view_top && cm.cursor_line < view_top + rect.h as usize {
             let row = (cm.cursor_line - view_top) as u16;
             let col = cm.cursor_col.min(rect.w.saturating_sub(1));
-            return Some((rect.y + row, rect.x + col));
+            return Some(Cursor::new(rect.y + row, rect.x + col));
         }
         return None;
     }
@@ -3092,9 +3095,25 @@ fn pane_cursor_in(pane: &Pane, rect: Rect) -> Option<(u16, u16)> {
     }
     let (cr, cc) = screen.cursor_position();
     if cr < rect.h && cc < rect.w {
-        Some((rect.y + cr, rect.x + cc))
+        Some(Cursor::with_style(
+            rect.y + cr,
+            rect.x + cc,
+            convert_cursor_style(screen.cursor_style()),
+        ))
     } else {
         None
+    }
+}
+
+fn convert_cursor_style(style: vt100::CursorStyle) -> CursorStyle {
+    match style {
+        vt100::CursorStyle::Default => CursorStyle::Default,
+        vt100::CursorStyle::BlinkBlock => CursorStyle::BlinkBlock,
+        vt100::CursorStyle::SteadyBlock => CursorStyle::SteadyBlock,
+        vt100::CursorStyle::BlinkUnderline => CursorStyle::BlinkUnderline,
+        vt100::CursorStyle::SteadyUnderline => CursorStyle::SteadyUnderline,
+        vt100::CursorStyle::BlinkVerticalBar => CursorStyle::BlinkVerticalBar,
+        vt100::CursorStyle::SteadyVerticalBar => CursorStyle::SteadyVerticalBar,
     }
 }
 

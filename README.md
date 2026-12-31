@@ -14,6 +14,8 @@ limited.
 - **Buffers are hidden** — Press **`Ctrl+a b`** to open a buffer list and pick
 another one.
 
+## Screenshots
+
 ![somux screenshot](assets/screenshot.png)
 
 ## Build and run

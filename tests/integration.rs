@@ -1224,6 +1224,46 @@ fn panes_split_focus_zoom_resize_kill() {
     );
     assert!(c.wait_gone("RIGHT_PANE_MARK", 3000), "{}", c.dump());
     assert!(c.wait_text("BOTTOM_RIGHT_MARK", 3000), "{}", c.dump());
+    assert!(
+        c.wait_for(2000, |c| c.status().trim_end().ends_with("ZOOM")),
+        "zoom indicator missing from status bar:\n{}",
+        c.dump()
+    );
+    // Copy mode and zoom indicators can be shown together.
+    c.send(b"\x01[");
+    assert!(
+        c.wait_for(2000, |c| c
+            .status()
+            .trim_end()
+            .ends_with("COPY  ZOOM")),
+        "copy and zoom indicators should combine:\n{}",
+        c.dump()
+    );
+    c.send(b"\x1b");
+    assert!(
+        c.wait_for(2000, |c| {
+            let status = c.status();
+            !status.contains("COPY") && status.trim_end().ends_with("ZOOM")
+        }),
+        "leaving copy mode should keep the zoom indicator:\n{}",
+        c.dump()
+    );
+    // Prefix indicator also combines with zoom.
+    c.send(b"\x01");
+    assert!(
+        c.wait_for(2000, |c| {
+            let status = c.status();
+            status.contains("^a …") && status.trim_end().ends_with("ZOOM")
+        }),
+        "prefix and zoom indicators should combine:\n{}",
+        c.dump()
+    );
+    c.send(b"\x1b");
+    assert!(
+        c.wait_for(3000, |c| !c.status().contains("^a …")),
+        "prefix indicator should clear:\n{}",
+        c.dump()
+    );
     // Unzoom.
     c.send(b"\x01z");
     assert!(
@@ -1232,6 +1272,11 @@ fn panes_split_focus_zoom_resize_kill() {
         c.dump()
     );
     assert!(c.wait_text("RIGHT_PANE_MARK", 3000), "{}", c.dump());
+    assert!(
+        c.wait_for(2000, |c| !c.status().contains("ZOOM")),
+        "zoom indicator should clear on unzoom:\n{}",
+        c.dump()
+    );
 
     // Resize: active pane is bottom-right; Ctrl+Left moves the root separator left.
     let before_sep = c.inner_separator_col(1).unwrap();

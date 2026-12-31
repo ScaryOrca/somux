@@ -2935,12 +2935,19 @@ impl Server {
 
         // Status bar along the bottom row.
         if rows > 0 {
-            let copy_mode_active = session
-                .buffers
-                .get(session.active_buffer)
+            let active_buffer = session.buffers.get(session.active_buffer);
+            let copy_mode_active = active_buffer
                 .and_then(|buffer| self.panes.get(&buffer.active_pane))
                 .is_some_and(|pane| pane.copy_mode.is_some());
-            draw_status_bar(&mut grid, rows - 1, session, client, copy_mode_active);
+            let zoomed = active_buffer.is_some_and(|buffer| buffer.zoomed);
+            draw_status_bar(
+                &mut grid,
+                rows - 1,
+                session,
+                client,
+                copy_mode_active,
+                zoomed,
+            );
         }
 
         // Toast (hidden while a modal overlay is open).
@@ -3017,6 +3024,7 @@ fn draw_status_bar(
     session: &Session,
     client: &Client,
     copy_mode_active: bool,
+    zoomed: bool,
 ) {
     let cols = grid.cols;
     if cols == 0 || y >= grid.rows {
@@ -3052,22 +3060,39 @@ fn draw_status_bar(
         }
     }
 
-    // Right-aligned bright indicator for the pending prefix or copy mode.
-    let (hint, narrow_hint) = if client.prefix_pending {
-        (" ^a … ", Some(" ^a "))
-    } else if copy_mode_active {
-        (" COPY ", None)
-    } else {
-        ("", None)
-    };
-    if !hint.is_empty() {
+    // Right-aligned bright indicators for pending prefix, copy mode, and zoom.
+    let mut indicators: Vec<(&str, &str)> = Vec::new();
+    if client.prefix_pending {
+        indicators.push(("^a …", "^a"));
+    }
+    if copy_mode_active {
+        indicators.push(("COPY", "COPY"));
+    }
+    if zoomed {
+        indicators.push(("ZOOM", "ZOOM"));
+    }
+    if !indicators.is_empty() {
         let hint_style = Style::new(C_WHITE, bg).bold();
-        for candidate in std::iter::once(hint).chain(narrow_hint) {
-            let candidate_w = display_width(candidate) as u16;
+        let format_badges = |badges: &[(&str, &str)], narrow: bool| {
+            let labels: Vec<&str> = badges
+                .iter()
+                .map(|(full, short)| if narrow { *short } else { *full })
+                .collect();
+            format!(" {} ", labels.join("  "))
+        };
+        let mut candidates = vec![format_badges(&indicators, false)];
+        if indicators.iter().any(|(full, short)| full != short) {
+            candidates.push(format_badges(&indicators, true));
+        }
+        for (_, short) in &indicators {
+            candidates.push(format!(" {short} "));
+        }
+        for candidate in candidates {
+            let candidate_w = display_width(&candidate) as u16;
             if cols >= candidate_w {
                 let hx = cols - candidate_w;
                 if hx > content_end {
-                    grid.put_str(hx, y, candidate_w, candidate, hint_style);
+                    grid.put_str(hx, y, candidate_w, &candidate, hint_style);
                     break;
                 }
             }

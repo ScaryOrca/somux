@@ -96,8 +96,9 @@ buffer is marked `(current)`; the selected row is shown by inverted colors with
 no arrow marker, and there is no help text below the list.
 
 While the prefix is pending the right side of the status bar shows a bright
-white `^a …` indicator; while in copy mode it shows a bright white `COPY`
-indicator. A bare Esc cancels the pending prefix after ~60 ms.
+white `^a …` indicator; in copy mode it shows `COPY`, and while the active
+buffer is zoomed it shows `ZOOM`. These indicators can appear together (for
+example `COPY  ZOOM`). A bare Esc cancels the pending prefix after ~60 ms.
 
 Resizing is sticky while you keep holding `Ctrl`: after the first `^a` +
 `Ctrl`/`Alt` + arrow, keep tapping `Ctrl`/`Alt` + arrows to resize further
@@ -151,8 +152,9 @@ working directory when opening a new buffer or split.
 - Buffers are hidden: there is no persistent tab list. The black bottom status
   bar shows the session name on the left (bold white) and the active buffer's
   white, non-bold `N: title` label (for example ` main  2: editor`). Normally
-  the rest of the bar is empty; while the prefix is pending the right side
-  shows the bright white `^a …` indicator, and in copy mode it shows `COPY`.
+  the rest of the bar is empty; the right side shows bright white indicators
+  when the prefix is pending (`^a …`), in copy mode (`COPY`), or zoomed
+  (`ZOOM`), combining them when several apply.
 - Pane area occupies the whole screen above the one-row status bar.
 - Each buffer owns a binary split layout tree of panes. Panes are separated by
   shared border lines only (no outer frame around the layout), joined with

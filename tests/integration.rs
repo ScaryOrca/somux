@@ -91,7 +91,12 @@ impl TestClient {
 
         let mut env_parts: Vec<Vec<u8>> = Vec::new();
         for (k, v) in std::env::vars_os() {
-            if k == "SOMUX_SOCKET" || k == "SHELL" || k == "TERM" {
+            if k == "SOMUX_SOCKET"
+                || k == "SHELL"
+                || k == "TERM"
+                || k == "HOME"
+                || k == "HISTFILE"
+            {
                 continue;
             }
             let mut b = k.as_bytes().to_vec();
@@ -102,6 +107,10 @@ impl TestClient {
         env_parts.push(format!("SOMUX_SOCKET={}", socket.to_string_lossy()).into_bytes());
         env_parts.push(b"SHELL=/bin/sh".to_vec());
         env_parts.push(b"TERM=xterm-256color".to_vec());
+        // Keep test shells from reading or writing the real user's dotfiles
+        // (in particular ~/.bash_history) by giving each test an isolated HOME.
+        env_parts.push(format!("HOME={}", cwd.to_string_lossy()).into_bytes());
+        env_parts.push(b"HISTFILE=/dev/null".to_vec());
         let env_c: Vec<CString> = env_parts
             .into_iter()
             .map(|b| CString::new(b).unwrap())

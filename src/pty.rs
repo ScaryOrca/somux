@@ -330,7 +330,3 @@ fn pty_waiter(pane_id: PaneId, pid: i32, events: Sender<Event>) {
     let _ = events.send(Event::ChildExited { pane_id });
 }
 
-/// Reads the current working directory of a process from /proc.
-pub fn process_cwd(pid: i32) -> Option<std::path::PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
-}

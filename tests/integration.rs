@@ -2330,10 +2330,11 @@ fn copy_mode_keyboard_and_mouse_selection() {
 }
 
 #[test]
-fn new_buffer_and_split_inherit_pane_cwd() {
+fn new_buffer_split_and_session_use_session_cwd() {
     let env = TestEnv::new("cwd");
     let socket = env.socket.clone();
     let cwd = env.cwd.clone();
+    let cwd_str = cwd.to_string_lossy().to_string();
     let mut c = TestClient::spawn(&["new", "-s", "cwdtest"], &socket, &cwd, 30, 110);
     assert!(c.wait_status_contains("1: sh", 5000), "{}", c.dump());
 
@@ -2342,22 +2343,41 @@ fn new_buffer_and_split_inherit_pane_cwd() {
     assert!(c.wait_text("CWD_ONE=/", 5000), "{}", c.dump());
     assert!(!c.screen_text().contains("CWD_ONE=/home"));
 
-    // New buffer should start in the active pane's current directory (/).
+    // Like tmux, new buffers use the session's starting directory, not the
+    // active pane's current directory (/).
     c.send(b"\x01c");
     assert!(c.wait_status_contains("2: sh", 5000), "{}", c.dump());
     c.send_str("echo BUF_CWD=$(pwd)\r");
     assert!(
-        c.wait_text("BUF_CWD=/", 5000),
-        "new buffer should inherit cwd:\n{}",
+        c.wait_text(&format!("BUF_CWD={cwd_str}"), 5000),
+        "new buffer should start in the session cwd:\n{}",
         c.dump()
     );
 
-    // Split pane should also start in /.
+    // Splits also use the session's starting directory.
+    c.send_str("cd /\r");
     c.send(b"\x01%");
     c.send_str("echo SPLIT_CWD=$(pwd)\r");
     assert!(
-        c.wait_text("SPLIT_CWD=/", 5000),
-        "new split should inherit cwd:\n{}",
+        c.wait_text(&format!("SPLIT_CWD={cwd_str}"), 5000),
+        "new split should start in the session cwd:\n{}",
+        c.dump()
+    );
+
+    // A new session started from this one inherits its starting directory,
+    // not the active pane's current directory (/).
+    c.send_str("cd /\r");
+    c.send(b"\x01C");
+    let host = test_hostname();
+    assert!(
+        c.wait_text(&format!("new session: {host}"), 4000),
+        "new session toast missing:\n{}",
+        c.dump()
+    );
+    c.send_str("echo SESSION_CWD=$(pwd)\r");
+    assert!(
+        c.wait_text(&format!("SESSION_CWD={cwd_str}"), 5000),
+        "new session should start in the previous session cwd:\n{}",
         c.dump()
     );
 

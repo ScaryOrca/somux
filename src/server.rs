@@ -402,6 +402,9 @@ struct Buffer {
 struct Session {
     id: u64,
     name: String,
+    /// Working directory this session was created in. New buffers, splits,
+    /// and sessions started from this session use it unless overridden.
+    cwd: Option<PathBuf>,
     buffers: Vec<Buffer>,
     active_buffer: usize,
     rows: u16,
@@ -1109,8 +1112,9 @@ impl Server {
         };
         let title = pty::shell_title(&self.shell);
         let area = pane_area_for_size(rows, cols);
+        let session_cwd = cwd.map(|p| p.to_path_buf());
         let pid = self
-            .spawn_pane_at(area.h, area.w, cwd.map(|p| p.to_path_buf()))
+            .spawn_pane_at(area.h, area.w, session_cwd.clone())
             .map_err(|e| format!("failed to start shell: {e}"))?;
         let id = self.next_session_id;
         self.next_session_id += 1;
@@ -1125,6 +1129,7 @@ impl Server {
         self.sessions.push(Session {
             id,
             name,
+            cwd: session_cwd,
             buffers: vec![buffer],
             active_buffer: 0,
             rows,
@@ -1176,19 +1181,16 @@ impl Server {
         }
     }
 
-    fn active_pane_cwd(&self, session_id: u64) -> Option<PathBuf> {
+    fn session_cwd(&self, session_id: u64) -> Option<PathBuf> {
         let si = self.session_index(session_id)?;
-        let s = &self.sessions[si];
-        let buffer = s.buffers.get(s.active_buffer)?;
-        let pane = self.panes.get(&buffer.active_pane)?;
-        pty::process_cwd(pane.pty.pid)
+        self.sessions[si].cwd.clone()
     }
 
-    fn new_buffer(&mut self, session_id: u64, cwd: Option<PathBuf>) -> Result<(), String> {
+    fn new_buffer(&mut self, session_id: u64) -> Result<(), String> {
         let si = self
             .session_index(session_id)
             .ok_or_else(|| "session no longer exists".to_string())?;
-        let cwd = cwd.or_else(|| self.active_pane_cwd(session_id));
+        let cwd = self.sessions[si].cwd.clone();
         let title = pty::shell_title(&self.shell);
         let area = pane_area(&self.sessions[si]);
         let pid = self
@@ -1238,7 +1240,7 @@ impl Server {
             return Err("not enough room to split pane".to_string());
         }
         let new_rect = sp.second;
-        let cwd = self.active_pane_cwd(session_id);
+        let cwd = self.sessions[si].cwd.clone();
         let pid = self
             .spawn_pane_at(new_rect.h, new_rect.w, cwd)
             .map_err(|e| format!("failed to start shell: {e}"))?;
@@ -2591,7 +2593,7 @@ impl Server {
     }
 
     fn new_session_from_client(&mut self, client: &mut Client) {
-        let cwd = client_session_id(client).and_then(|sid| self.active_pane_cwd(sid));
+        let cwd = client_session_id(client).and_then(|sid| self.session_cwd(sid));
         let rows = client.rows;
         let cols = client.cols;
         match self.create_session(None, cwd.as_deref(), rows, cols) {
@@ -2627,8 +2629,7 @@ impl Server {
         };
         match key {
             Key::Char('c') => {
-                let cwd = self.active_pane_cwd(session_id);
-                if let Err(e) = self.new_buffer(session_id, cwd) {
+                if let Err(e) = self.new_buffer(session_id) {
                     self.toast(client, &e);
                 }
             }

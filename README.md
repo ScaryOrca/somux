@@ -110,8 +110,9 @@ input returns to normal.
 
 Typing, paste, Ctrl+C, Ctrl+Z, arrow keys, function keys, etc. are forwarded
 raw to the active pane's PTY. New shells start in `$SHELL` (`/bin/bash` or
-`/bin/sh` as fallback), named after the shell, and inherit the active pane's
-working directory when opening a new buffer or split.
+`/bin/sh` as fallback), named after the shell. Like tmux, new buffers,
+splits, and sessions start in the session's original working directory
+rather than following the active pane's current directory.
 
 ## Scrollback and mouse
 

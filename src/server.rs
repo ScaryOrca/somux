@@ -98,6 +98,7 @@ struct Pane {
     pty: Pty,
     parser: vt100::Parser<PaneCallbacks>,
     copy_mode: Option<CopyModeState>,
+    active_point: u64,
 }
 
 impl Pane {
@@ -480,6 +481,7 @@ pub struct Server {
     next_pane_id: u64,
     next_client_id: u64,
     next_session_id: u64,
+    next_active_point: u64,
     seq: u64,
     shell: String,
     hostname: String,
@@ -718,6 +720,7 @@ impl Server {
             next_pane_id: 1,
             next_client_id: 1,
             next_session_id: 1,
+            next_active_point: 1,
             seq: 0,
             shell: pty::default_shell(),
             hostname: hostname(),
@@ -1148,15 +1151,26 @@ impl Server {
         let pty = Pty::spawn(rows, cols, cwd.as_deref(), &self.shell, self.tx.clone(), id)?;
         let input = pty.input_sender();
         let parser = make_parser(rows, cols, input, self.colors.clone());
+        let active_point = self.next_active_point;
+        self.next_active_point += 1;
         self.panes.insert(
             id,
             Pane {
                 pty,
                 parser,
                 copy_mode: None,
+                active_point,
             },
         );
         Ok(id)
+    }
+
+    fn touch_pane(&mut self, pane_id: PaneId) {
+        let point = self.next_active_point;
+        self.next_active_point += 1;
+        if let Some(pane) = self.panes.get_mut(&pane_id) {
+            pane.active_point = point;
+        }
     }
 
     fn recompute_layout(&mut self, si: usize) {
@@ -1301,11 +1315,12 @@ impl Server {
         // Twice the centers, to stay in integer math.
         let active_cx2 = active.x as i32 * 2 + active.w as i32;
         let active_cy2 = active.y as i32 * 2 + active.h as i32;
-        let mut best: Option<(u32, u32, PaneId)> = None;
+        let mut best: Option<(u32, u64, u32, PaneId)> = None;
         for (id, r) in &layout.panes {
             if *id == buffer.active_pane {
                 continue;
             }
+            let active_point = self.panes.get(id).map_or(0, |pane| pane.active_point);
             let r_cx2 = r.x as i32 * 2 + r.w as i32;
             let r_cy2 = r.y as i32 * 2 + r.h as i32;
             let (ok, gap, secondary) = match dir {
@@ -1354,17 +1369,26 @@ impl Server {
                     }
                 }
             };
-            if ok
-                && best
-                    .map(|(g, s, _)| (gap, secondary) < (g, s))
-                    .unwrap_or(true)
-            {
-                best = Some((gap, secondary, *id));
+            if ok {
+                let better = match best {
+                    None => true,
+                    Some((best_gap, best_point, best_secondary, _)) => {
+                        gap < best_gap
+                            || (gap == best_gap
+                                && (active_point > best_point
+                                    || (active_point == best_point
+                                        && secondary < best_secondary)))
+                    }
+                };
+                if better {
+                    best = Some((gap, active_point, secondary, *id));
+                }
             }
         }
-        if let Some((_, _, target)) = best {
+        if let Some((_, _, _, target)) = best {
             buffer.active_pane = target;
             self.mark_session_dirty(session_id);
+            self.touch_pane(target);
         }
     }
 
@@ -1385,8 +1409,10 @@ impl Server {
             .iter()
             .position(|id| *id == buffer.active_pane)
             .unwrap_or(0);
-        buffer.active_pane = leaves[(pos + 1) % leaves.len()];
+        let target = leaves[(pos + 1) % leaves.len()];
+        buffer.active_pane = target;
         self.mark_session_dirty(session_id);
+        self.touch_pane(target);
     }
 
     fn resize_active_pane(&mut self, session_id: u64, dir: Direction) -> bool {
@@ -1472,6 +1498,7 @@ impl Server {
         };
         let session_id = self.sessions[si].id;
         let mut session_ended = false;
+        let mut activated_pane = None;
         {
             let session = &mut self.sessions[si];
             let buffer = &mut session.buffers[ti];
@@ -1491,6 +1518,7 @@ impl Server {
                 if buffer.active_pane == pane_id {
                     if let Some(next) = sibling.or_else(|| buffer.tree.first_leaf()) {
                         buffer.active_pane = next;
+                        activated_pane = Some(next);
                     }
                     buffer.zoomed = false;
                 }
@@ -1498,6 +1526,7 @@ impl Server {
                     && let Some(next) = buffer.tree.first_leaf()
                 {
                     buffer.active_pane = next;
+                    activated_pane = Some(next);
                 }
                 if matches!(buffer.tree, Node::Leaf(_)) {
                     buffer.zoomed = false;
@@ -1509,6 +1538,9 @@ impl Server {
             self.sessions.remove(si);
             self.detach_session_clients(session_id, &format!("session {name} ended"));
         } else {
+            if let Some(pane_id) = activated_pane {
+                self.touch_pane(pane_id);
+            }
             self.recompute_layout(si);
             self.mark_session_redraw(session_id);
         }
@@ -1980,6 +2012,7 @@ impl Server {
             {
                 pane.reset_scroll();
             }
+            self.touch_pane(pane_id);
             self.mark_session_dirty(session_id);
         }
         changed

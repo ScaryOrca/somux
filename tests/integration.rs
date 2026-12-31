@@ -1224,6 +1224,47 @@ fn panes_split_focus_zoom_resize_kill() {
     );
     assert!(bx > right_pane_sep);
 
+    // Directional focus uses the most recently used adjacent pane, like tmux:
+    // top-right -> left -> right should return to top-right, not bottom-right.
+    let horizontal_divider_y = (1..c.rows - 1)
+        .find(|&y| {
+            c.row_text(y)
+                .chars()
+                .skip(right_pane_sep as usize + 1)
+                .any(|ch| ch == '─')
+        })
+        .expect("horizontal divider row");
+    c.send(b"\x01k"); // top-right
+    c.send(b"\x01h"); // left
+    c.send(b"\x01l"); // right: should return to top-right
+    c.send_str("echo FOCUS_RETURN_TOP\r");
+    assert!(
+        c.wait_text("FOCUS_RETURN_TOP", 5000),
+        "{}",
+        c.dump()
+    );
+    let (_, return_y) = c.find_text("FOCUS_RETURN_TOP").unwrap();
+    assert!(
+        return_y < horizontal_divider_y,
+        "moving back right should focus the most recently used top-right pane:\n{}",
+        c.dump()
+    );
+    c.send(b"\x01j"); // restore bottom-right as active pane for zoom test
+    c.send(b"\x01h"); // left
+    c.send(b"\x01l"); // right: should return to bottom-right
+    c.send_str("echo FOCUS_RETURN_BOTTOM\r");
+    assert!(
+        c.wait_text("FOCUS_RETURN_BOTTOM", 5000),
+        "{}",
+        c.dump()
+    );
+    let (_, return_bottom_y) = c.find_text("FOCUS_RETURN_BOTTOM").unwrap();
+    assert!(
+        return_bottom_y > horizontal_divider_y,
+        "moving back right should focus the most recently used bottom-right pane:\n{}",
+        c.dump()
+    );
+
     // Zoom the active pane (bottom right): other panes hidden.
     c.send(b"\x01z");
     assert!(

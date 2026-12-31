@@ -56,8 +56,9 @@ use, `-1`, `-2`, … is appended (`hostname-1`, `hostname-2`, …).
 The first client automatically starts a background server. Sessions keep
 running when you detach, and can be reattached later. The server exits when its
 last session ends (or on `somux kill-server`). Multiple clients can attach to
-the same session; the most recent client's terminal size is used for the
-session's layout.
+the same session; the session resizes to the terminal of whichever attached
+client most recently sent input or resized its window, and falls back to the
+most recently active remaining client when that client detaches.
 
 The control socket lives at
 `$XDG_RUNTIME_DIR/somux-<uid>/somux.sock` (or `/tmp/somux-<uid>/somux.sock`).

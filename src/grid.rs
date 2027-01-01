@@ -368,10 +368,10 @@ impl Grid {
         }
         let x2 = x + w - 1;
         let y2 = y + h - 1;
-        self.set(x, y, "╭", border_style);
-        self.set(x2, y, "╮", border_style);
-        self.set(x, y2, "╰", border_style);
-        self.set(x2, y2, "╯", border_style);
+        self.set(x, y, "┌", border_style);
+        self.set(x2, y, "┐", border_style);
+        self.set(x, y2, "└", border_style);
+        self.set(x2, y2, "┘", border_style);
         for xx in (x + 1)..x2 {
             self.set(xx, y, "─", border_style);
             self.set(xx, y2, "─", border_style);
@@ -382,7 +382,7 @@ impl Grid {
         }
     }
 
-    /// Draws a title embedded in the top border of a box: `╭─ title ───╮`.
+    /// Draws a title embedded in the top border of a box: `┌─ title ───┐`.
     pub fn box_title(&mut self, x: u16, y: u16, w: u16, title: &str, style: Style) {
         if w < 4 {
             return;
@@ -751,8 +751,8 @@ mod tests {
             .map(|x| grid.cell(x, 1).unwrap().symbol.to_text())
             .collect();
         assert!(row.contains("Hi"), "{row:?}");
-        assert_eq!(grid.cell(1, 1).unwrap().symbol.to_text(), "╭");
-        assert_eq!(grid.cell(10, 1).unwrap().symbol.to_text(), "╮");
+        assert_eq!(grid.cell(1, 1).unwrap().symbol.to_text(), "┌");
+        assert_eq!(grid.cell(10, 1).unwrap().symbol.to_text(), "┐");
         assert_eq!(grid.cell(5, 2).unwrap().style.bg, fill.bg);
     }
 }
